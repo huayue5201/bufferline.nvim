@@ -55,8 +55,11 @@ If you'd like to use an older version of the plugin compatible with nvim-0.6.1 a
 **Lua**
 
 ```lua
--- using packer.nvim
-use {'huayue5201/bufferline.nvim', tag = "*", requires = 'nvim-tree/nvim-web-devicons'}
+-- using vim.pack (Neovim 0.12+)
+vim.pack.add({
+  "https://github.com/nvim-tree/nvim-web-devicons",
+  "https://github.com/huayue5201/bufferline.nvim",
+})
 
 -- using lazy.nvim
 {'huayue5201/bufferline.nvim', version = "*", dependencies = 'nvim-tree/nvim-web-devicons'}
