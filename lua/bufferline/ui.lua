@@ -704,12 +704,10 @@ end
 ---@param available_width number
 ---@param marker table
 ---@param visible bufferline.Component[]
----@param drop_left_first boolean? omit the left cap of the first rendered tab
----@param drop_right_last boolean? omit the right cap of the last rendered tab
 ---@return bufferline.Segment[][]
 ---@return table
 ---@return bufferline.Buffer[]
-local function truncate(before, current, after, available_width, marker, visible, drop_left_first, drop_right_last)
+local function truncate(before, current, after, available_width, marker, visible)
   visible = visible or {}
 
   local left_trunc_marker = get_marker_size(marker.left_count, marker.left_element_size)
@@ -721,18 +719,10 @@ local function truncate(before, current, after, available_width, marker, visible
   if available_width >= total_length then
     local items = {}
     visible = utils.merge_lists(before.items, current.items, after.items)
-    -- The truncation marker is itself drawn on the fill background, so the cap
-    -- after it has something to blend into and should be kept.
-    local drop_left = drop_left_first and marker.left_count == 0
-    local drop_right = drop_right_last and marker.right_count == 0
     for index, item in ipairs(visible) do
       table.insert(
         items,
-        render_item(
-          item,
-          visible[index + 1],
-          { drop_left = drop_left and index == 1, drop_right = drop_right and index == #visible }
-        )
+        render_item(item, visible[index + 1], { drop_left = index == 1, drop_right = index == #visible })
       )
     end
     return items, marker, visible
@@ -820,11 +810,6 @@ function M.tabline(items, tab_indicators)
 
   local left_trunc_icon = options.left_trunc_marker
   local right_trunc_icon = options.right_trunc_marker
-  -- A left offset or left custom area gives the first tab's left cap something
-  -- to sit against, so only drop it when the bar really starts bare.
-  local bare_left_edge = (offsets.left == nil or offsets.left == "") and (left_area == nil or left_area == "")
-  -- Likewise the last tab's right cap needs a neighbour on its right.
-  local bare_right_edge = (offsets.right == nil or offsets.right == "") and (right_area == nil or right_area == "")
 
   local before, current, after = get_sections(items)
   local segments, marker, visible_components
@@ -837,8 +822,8 @@ function M.tabline(items, tab_indicators)
       table.insert(
         segments,
         render_item(item, visible_components[index + 1], {
-          drop_left = bare_left_edge and index == 1,
-          drop_right = bare_right_edge and index == #visible_components,
+          drop_left = index == 1,
+          drop_right = index == #visible_components,
         })
       )
     end
@@ -851,7 +836,7 @@ function M.tabline(items, tab_indicators)
       right_count = 0,
       left_element_size = utils.measure(max_padding, left_trunc_icon, max_padding),
       right_element_size = utils.measure(max_padding, right_trunc_icon, max_padding),
-    }, nil, bare_left_edge, bare_right_edge)
+    })
   end
 
   local marker_hl = hl.trunc_marker.hl_group

@@ -154,6 +154,30 @@ describe("UI Tests", function()
       assert.is_nil(tostring(last.highlight):find("BufferLineSeparator", 1, true))
     end)
 
+    it("should not render caps next to an offset area", function()
+      config.setup({ options = { separator_style = "slope" } })
+      config.apply()
+      local offset = require("bufferline.offset")
+      local get = offset.get
+      -- a sidebar is a background block, not a tab, so it is not a neighbour a
+      -- cap can be shaped against
+      offset.get = function()
+        return { left = "%#Directory#  ", left_size = 2, right = "%#Directory#  ", right_size = 2, total_size = 4 }
+      end
+      local items = {
+        ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true })),
+        ui.element({}, MockBuffer:new({ id = 2, name = "b.lua", _is_visible = true })),
+      }
+      state.set({ visible_components = items })
+      local ok, data = pcall(ui.tabline, items, {})
+      offset.get = get
+      assert.is_true(ok)
+      local first_hl = ui.to_tabline_str(data.segments[1]):match("%%#([^#]*)#")
+      assert.is_nil(first_hl:find("BufferLineSeparator", 1, true))
+      local last_hl = tostring(data.segments[2][#data.segments[2]].highlight)
+      assert.is_nil(last_hl:find("BufferLineSeparator", 1, true))
+    end)
+
     it("should not render a close icon if not hovered", function()
       config.setup({ options = { hover = { enabled = true, reveal = { "close" } } } })
       config.apply()
