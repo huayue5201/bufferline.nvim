@@ -351,7 +351,13 @@ local function add_indicator(context)
   local style = options.separator_style
   local symbol, highlight = padding, nil
 
-  if is_slant(style) then return { text = symbol, highlight = highlight } end
+  if is_slant(style) then
+    -- With slant styles the indicator is a bare padding cell that relies on the
+    -- slanted left cap to set the background. The cap is dropped for the first
+    -- tab (it has nothing to blend into), so give the cell an explicit
+    -- background instead of inheriting the tabline's TabLine group.
+    return { text = symbol, highlight = curr_hl.buffer }
+  end
 
   local is_current = element:current()
 
@@ -438,8 +444,7 @@ local function get_max_length(context)
   if expanding() and element:current() then return math.max(strwidth(element.name), 1) end
 
   local assigned = tab_width(context.tab)
-  local tab_size = assigned
-    or (type(options.tab_size) == "number" and options.tab_size or options.max_name_length)
+  local tab_size = assigned or (type(options.tab_size) == "number" and options.tab_size or options.max_name_length)
   local enforce = assigned ~= nil
     or options.enforce_regular_tabs
     or options.tab_size == "auto"
@@ -472,20 +477,24 @@ end
 ---@param left_separator bufferline.Segment?
 ---@param right_separator bufferline.Segment?
 ---@param component bufferline.Segment[]
----@return fun(next: bufferline.Component): bufferline.Segment[]
+---@return fun(next: bufferline.Component, opts: bufferline.RenderOpts?): bufferline.Segment[]
 local function create_renderer(left_separator, right_separator, component)
   --- We return a function from render buffer as we do not yet have access to
   --- information regarding which buffers will actually be rendered
   --- @param next_item bufferline.Component
+  --- @param opts bufferline.RenderOpts?
   --- @return string
-  return function(next_item)
+  return function(next_item, opts)
     -- if using the non-slanted tab style then we must check if the component is at the end of
     -- of a section e.g. the end of a group and if so it should not be wrapped with separators
     -- as it can use those of the next item
     if not is_slant(config.options.separator_style) and next_item and next_item:is_end() then return component end
 
     if left_separator then
-      table.insert(component, 1, left_separator)
+      -- The very first tab of the bar has nothing to its left for a slanted
+      -- left cap to blend into, so it would show as a stray wedge/block at
+      -- column 1. Skip the cap there and start with a flat edge instead.
+      if not (opts and opts.drop_left) then table.insert(component, 1, left_separator) end
       table.insert(component, right_separator)
       return component
     end
@@ -597,6 +606,9 @@ function M.element(current_state, element)
   -- NOTE: we must count the size of the separators here although we do not
   -- add them yet, since by the time they are added the component will already have rendered
   element.length = get_component_size(filter_invalid({ left, right, unpack(component) }))
+  -- Width of the left cap, recorded so a render that drops it can keep
+  -- `length` (hover/click geometry) in sync.
+  element.left_separator_size = left and strwidth(left.text) or 0
   -- Marks this element as a tab (group start/end markers are not tabs), so the
   -- layout can size tabs even when a compact tab has no name.
   element.is_tab = true
@@ -654,6 +666,21 @@ local function to_tabline_str(component)
   return table.concat(utils.tbl_flatten(str))
 end
 
+---Render one component, optionally omitting the left cap of a tab.
+---@param item bufferline.Component
+---@param next_item bufferline.Component?
+---@param drop_left boolean?
+---@return bufferline.Segment[]
+local function render_item(item, next_item, drop_left)
+  if not drop_left or not item.is_tab then return item.component(next_item) end
+  -- The cap is part of the length computed in `ui.element`, so a render that
+  -- omits it must shrink the length too or hover/click regions shift by a cell.
+  if item.left_separator_size and item.left_separator_size > 0 then
+    item.length = item.length - item.left_separator_size
+  end
+  return item.component(next_item, { drop_left = true })
+end
+
 --- PREREQUISITE: active buffer always remains in view
 --- 1. Find amount of available space in the window
 --- 2. Find the amount of space the bufferline will take up
@@ -667,10 +694,11 @@ end
 ---@param available_width number
 ---@param marker table
 ---@param visible bufferline.Component[]
+---@param drop_left_first boolean? omit the left cap of the first rendered tab
 ---@return bufferline.Segment[][]
 ---@return table
 ---@return bufferline.Buffer[]
-local function truncate(before, current, after, available_width, marker, visible)
+local function truncate(before, current, after, available_width, marker, visible, drop_left_first)
   visible = visible or {}
 
   local left_trunc_marker = get_marker_size(marker.left_count, marker.left_element_size)
@@ -682,8 +710,11 @@ local function truncate(before, current, after, available_width, marker, visible
   if available_width >= total_length then
     local items = {}
     visible = utils.merge_lists(before.items, current.items, after.items)
+    -- The truncation marker is itself drawn on the fill background, so the cap
+    -- after it has something to blend into and should be kept.
+    local drop_left = drop_left_first and marker.left_count == 0
     for index, item in ipairs(visible) do
-      table.insert(items, item.component(visible[index + 1]))
+      table.insert(items, render_item(item, visible[index + 1], drop_left and index == 1))
     end
     return items, marker, visible
   -- if we aren't even able to fit the current buffer into the
@@ -770,6 +801,9 @@ function M.tabline(items, tab_indicators)
 
   local left_trunc_icon = options.left_trunc_marker
   local right_trunc_icon = options.right_trunc_marker
+  -- A left offset or left custom area gives the first tab's left cap something
+  -- to sit against, so only drop it when the bar really starts bare.
+  local bare_left_edge = (offsets.left == nil or offsets.left == "") and (left_area == nil or left_area == "")
 
   local before, current, after = get_sections(items)
   local segments, marker, visible_components
@@ -779,7 +813,7 @@ function M.tabline(items, tab_indicators)
     visible_components = utils.merge_lists(before.items, current.items, after.items)
     segments = {}
     for index, item in ipairs(visible_components) do
-      table.insert(segments, item.component(visible_components[index + 1]))
+      table.insert(segments, render_item(item, visible_components[index + 1], bare_left_edge and index == 1))
     end
     marker = { left_count = 0, right_count = 0 }
   else
@@ -790,7 +824,7 @@ function M.tabline(items, tab_indicators)
       right_count = 0,
       left_element_size = utils.measure(max_padding, left_trunc_icon, max_padding),
       right_element_size = utils.measure(max_padding, right_trunc_icon, max_padding),
-    })
+    }, nil, bare_left_edge)
   end
 
   local marker_hl = hl.trunc_marker.hl_group

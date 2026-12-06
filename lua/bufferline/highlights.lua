@@ -75,10 +75,19 @@ end
 --- @param conf bufferline.Config
 function M.set_all(conf)
   local msgs = {}
+  -- Explicit user highlights must always win. `default = themable` otherwise
+  -- makes the ColorScheme re-apply a no-op (the group is still defined from the
+  -- previous scheme), so a user's color functions would never be re-evaluated.
+  local user_highlights = conf.user and conf.user.highlights
+  local function is_user_highlight(name)
+    if type(user_highlights) == "function" then return true end
+    return type(user_highlights) == "table" and user_highlights[name] ~= nil
+  end
   for name, opts in pairs(conf.highlights) do
     if not opts or not opts.hl_group then
       msgs[#msgs + 1] = fmt("* %s - %s", name, vim.inspect(opts))
     else
+      if is_user_highlight(name) then opts.default = false end
       M.set(opts.hl_group, opts)
     end
   end

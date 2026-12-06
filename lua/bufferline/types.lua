@@ -105,12 +105,16 @@
 --- @alias bufferline.Visibility 1 | 2 | 3
 --- @alias bufferline.Duplicate "path" | "element" | nil
 
+---@class bufferline.RenderOpts
+---@field drop_left? boolean omit the slanted left cap (the first tab has nothing to blend into)
+
 ---@class bufferline.Component
 ---@field name? string
 ---@field id integer
 ---@field path? string
 ---@field length integer
----@field component fun(BufferlineState): bufferline.Segment[]
+---@field left_separator_size? integer width of the optional slanted left cap
+---@field component fun(BufferlineState, bufferline.RenderOpts?): bufferline.Segment[]
 ---@field hidden boolean
 ---@field focusable boolean
 ---@field type 'group_end' | 'group_start' | 'buffer' | 'tabpage'

@@ -120,6 +120,23 @@ describe("UI Tests", function()
       assert.is_falsy(state.hovered)
     end)
 
+    it("should not render a left cap on the very first tab", function()
+      config.setup({ options = { separator_style = "slope" } })
+      config.apply()
+      local items = {
+        ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true })),
+        ui.element({}, MockBuffer:new({ id = 2, name = "b.lua", _is_visible = true })),
+      }
+      state.set({ visible_components = items })
+      local data = ui.tabline(items, {})
+      -- nothing precedes the first tab, so the cap would show as a stray wedge
+      local first = ui.to_tabline_str(data.segments[1]):match("%%#([^#]*)#")
+      assert.is_nil(first:find("BufferLineSeparator", 1, true))
+      -- every later tab still draws it as the boundary with its left neighbour
+      local second = ui.to_tabline_str(data.segments[2]):match("%%#([^#]*)#")
+      assert.is_truthy(second:find("BufferLineSeparator", 1, true))
+    end)
+
     it("should not render a close icon if not hovered", function()
       config.setup({ options = { hover = { enabled = true, reveal = { "close" } } } })
       config.apply()
