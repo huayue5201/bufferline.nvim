@@ -13,7 +13,6 @@ local duplicates = lazy.require("bufferline.duplicates") ---@module "bufferline.
 local numbers = lazy.require("bufferline.numbers") ---@module "bufferline.numbers"
 local custom_area = lazy.require("bufferline.custom_area") ---@module "bufferline.custom_area"
 local offset = lazy.require("bufferline.offset") ---@module "bufferline.offset"
-local colors = lazy.require("bufferline.colors") ---@module "bufferline.colors"
 local state = lazy.require("bufferline.state") ---@module "bufferline.state"
 
 local M = {}
@@ -480,15 +479,6 @@ end
 ---@param component bufferline.Segment[]
 ---@return fun(next: bufferline.Component, opts: bufferline.RenderOpts?): bufferline.Segment[]
 local function create_renderer(left_separator, right_separator, component)
-  --- Recolour one separator without touching the shared component list.
-  ---@param separator bufferline.Segment?
-  ---@param override string?
-  ---@return bufferline.Segment?
-  local function tinted(separator, override)
-    if not separator or not override then return separator end
-    return { text = separator.text, highlight = override }
-  end
-
   --- We return a function from render buffer as we do not yet have access to
   --- information regarding which buffers will actually be rendered
   --- @param next_item bufferline.Component
@@ -500,16 +490,24 @@ local function create_renderer(left_separator, right_separator, component)
     -- as it can use those of the next item
     if not is_slant(config.options.separator_style) and next_item and next_item:is_end() then return component end
 
-    if left_separator then
+    local left, right = left_separator, right_separator
+    if opts then
+      -- NOTE: `opts.drop_left and nil or left_separator` would always yield the
+      -- separator, `x and nil or y` never evaluates to nil
+      if opts.drop_left then left = nil end
+      if opts.drop_right then right = nil end
+    end
+
+    if left then
       -- Rebuild rather than mutate `component`: an element can be rendered more
       -- than once, and inserting into the shared list would add the caps again.
-      local segments = { tinted(left_separator, opts and opts.left_sep_hl) }
+      local segments = { left }
       vim.list_extend(segments, component)
-      segments[#segments + 1] = tinted(right_separator, opts and opts.right_sep_hl)
+      if right then segments[#segments + 1] = right end
       return segments
     end
 
-    if next_item then return utils.merge_lists(component, { tinted(right_separator, opts and opts.right_sep_hl) }) end
+    if right and next_item then return utils.merge_lists(component, { right }) end
 
     return component
   end
@@ -616,9 +614,6 @@ function M.element(current_state, element)
   -- NOTE: we must count the size of the separators here although we do not
   -- add them yet, since by the time they are added the component will already have rendered
   element.length = get_component_size(filter_invalid({ left, right, unpack(component) }))
-  -- Group the separators are drawn with, so a render can recolour the caps of
-  -- the outermost tabs to blend into whatever is outside the bar.
-  element.separator_hl = curr_hl.separator
   -- Marks this element as a tab (group start/end markers are not tabs), so the
   -- layout can size tabs even when a compact tab has no name.
   element.is_tab = true
@@ -676,35 +671,21 @@ local function to_tabline_str(component)
   return table.concat(utils.tbl_flatten(str))
 end
 
----Background the bar's outer edges sit against, so the caps of the outermost
----tabs can be painted with it instead of the separator colour.
----@class EdgeCaps
----@field left_bg string?
----@field right_bg string?
-
----Render one component, recolouring the caps of the tabs at either end so they
----blend into the background outside the bar (see `highlights.edge_separator`).
+---Render one component, dropping the caps of the tabs that sit at either end of
+---the strip so the bar starts and ends on a flat edge.
 ---@param item bufferline.Component
 ---@param prev_item bufferline.Component?
 ---@param next_item bufferline.Component?
----@param edge EdgeCaps?
 ---@return bufferline.Segment[]
-local function render_item(item, prev_item, next_item, edge)
-  if not item.is_tab or not edge then return item.component(next_item) end
-  -- A tab whose neighbour is not another tab sits at the edge of the tab strip:
-  -- a group marker or a truncated end follows, so its cap has to fade into what
-  -- is drawn there instead of standing out as a wedge.
-  local opens_left = not (prev_item and prev_item.is_tab)
-  local opens_right = not (next_item and next_item.is_tab)
-  local opts ---@type bufferline.RenderOpts?
-  if opens_left and edge.left_bg then
-    opts = { left_sep_hl = highlights.edge_separator(item.separator_hl, edge.left_bg) }
-  end
-  if opens_right and edge.right_bg then
-    opts = opts or {}
-    opts.right_sep_hl = highlights.edge_separator(item.separator_hl, edge.right_bg)
-  end
-  return item.component(next_item, opts)
+local function render_item(item, prev_item, next_item)
+  if not item.is_tab then return item.component(next_item) end
+  -- A tab that has no tab on one of its sides sits at the edge of the strip: its
+  -- cap would stick out into the fill (or a group marker) as a slanted wedge, so
+  -- the strip simply ends flat there.
+  return item.component(next_item, {
+    drop_left = not (prev_item and prev_item.is_tab),
+    drop_right = not (next_item and next_item.is_tab),
+  })
 end
 
 --- PREREQUISITE: active buffer always remains in view
@@ -720,11 +701,10 @@ end
 ---@param available_width number
 ---@param marker table
 ---@param visible bufferline.Component[]
----@param edge EdgeCaps?
 ---@return bufferline.Segment[][]
 ---@return table
 ---@return bufferline.Buffer[]
-local function truncate(before, current, after, available_width, marker, visible, edge)
+local function truncate(before, current, after, available_width, marker, visible)
   visible = visible or {}
 
   local left_trunc_marker = get_marker_size(marker.left_count, marker.left_element_size)
@@ -737,7 +717,7 @@ local function truncate(before, current, after, available_width, marker, visible
     local items = {}
     visible = utils.merge_lists(before.items, current.items, after.items)
     for index, item in ipairs(visible) do
-      table.insert(items, render_item(item, visible[index - 1], visible[index + 1], edge))
+      table.insert(items, render_item(item, visible[index - 1], visible[index + 1]))
     end
     return items, marker, visible
   -- if we aren't even able to fit the current buffer into the
@@ -761,7 +741,7 @@ local function truncate(before, current, after, available_width, marker, visible
       marker.left_count = 0
       marker.right_count = 0
     end
-    return truncate(before, current, after, available_width, marker, visible, edge)
+    return truncate(before, current, after, available_width, marker, visible)
   end
 end
 
@@ -822,23 +802,6 @@ function M.tabline(items, tab_indicators)
   local _, left_area, right_area = custom_area.get()
   local available_width = M.available_width(tab_indicators)
 
-  -- The caps of the outermost tabs are painted with the background they sit
-  -- against: the fill, or the offset area of a sidebar. Custom areas draw their
-  -- own visuals, so fall back to the fill there.
-  local edge
-  if is_slant(options.separator_style) then
-    -- Prefer the applied fill colour over the configured one: a theme is allowed
-    -- to define BufferLineFill itself, and the cap has to match what is really
-    -- drawn next to it. Falls back to the configured value when the group has
-    -- not been written yet.
-    local fill_bg = colors.get_color({ name = hl.fill.hl_group, attribute = "bg" })
-    if fill_bg == "NONE" then fill_bg = hl.fill.bg end
-    edge = {
-      left_bg = (offsets.left ~= nil and offsets.left ~= "" and offsets.left_bg) or fill_bg,
-      right_bg = (offsets.right ~= nil and offsets.right ~= "" and offsets.right_bg) or fill_bg,
-    }
-  end
-
   local left_trunc_icon = options.left_trunc_marker
   local right_trunc_icon = options.right_trunc_marker
 
@@ -850,7 +813,7 @@ function M.tabline(items, tab_indicators)
     visible_components = utils.merge_lists(before.items, current.items, after.items)
     segments = {}
     for index, item in ipairs(visible_components) do
-      table.insert(segments, render_item(item, visible_components[index - 1], visible_components[index + 1], edge))
+      table.insert(segments, render_item(item, visible_components[index - 1], visible_components[index + 1]))
     end
     marker = { left_count = 0, right_count = 0 }
   else
@@ -861,7 +824,7 @@ function M.tabline(items, tab_indicators)
       right_count = 0,
       left_element_size = utils.measure(max_padding, left_trunc_icon, max_padding),
       right_element_size = utils.measure(max_padding, right_trunc_icon, max_padding),
-    }, nil, edge)
+    })
   end
 
   local marker_hl = hl.trunc_marker.hl_group

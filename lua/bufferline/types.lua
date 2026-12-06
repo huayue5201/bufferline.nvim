@@ -106,15 +106,14 @@
 --- @alias bufferline.Duplicate "path" | "element" | nil
 
 ---@class bufferline.RenderOpts
----@field left_sep_hl? string highlight to draw the left cap with (edge of the bar)
----@field right_sep_hl? string highlight to draw the right cap with (edge of the bar)
+---@field drop_left? boolean leave out the left cap (the tab starts the strip)
+---@field drop_right? boolean leave out the right cap (the tab ends the strip)
 
 ---@class bufferline.Component
 ---@field name? string
 ---@field id integer
 ---@field path? string
 ---@field length integer
----@field separator_hl? string highlight group the element's separators are drawn with
 ---@field is_tab? boolean true for tabs, false for group markers
 ---@field component fun(BufferlineState, bufferline.RenderOpts?): bufferline.Segment[]
 ---@field hidden boolean

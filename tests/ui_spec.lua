@@ -132,70 +132,64 @@ describe("UI Tests", function()
       assert.is_falsy(state.hovered)
     end)
 
-    it("should blend the left cap of the first tab into the bar background", function()
-      config.setup({ options = { separator_style = "slope" } })
-      config.apply()
-      local items = {
-        ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true })),
-        ui.element({}, MockBuffer:new({ id = 2, name = "b.lua", _is_visible = true })),
-      }
-      state.set({ visible_components = items })
-      local data = ui.tabline(items, {})
-      -- nothing precedes the first tab: its cap is painted with the fill colour
-      -- instead of the separator colour, so it reads as the tab's own edge
-      local cap = data.segments[1][1]
-      assert.is_truthy(cap.highlight:find("Edge", 1, true))
-      assert.are.equal(config.highlights.fill.bg, hl_fg(cap.highlight))
-      -- every later tab keeps the regular separator as the boundary
-      local second = data.segments[2][1]
-      assert.is_nil(second.highlight:find("Edge", 1, true))
-    end)
-
-    it("should blend the right cap of the last tab into the bar background", function()
-      config.setup({ options = { separator_style = "slope" } })
-      config.apply()
-      local items = {
-        ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true })),
-        ui.element({}, MockBuffer:new({ id = 2, name = "b.lua", _is_visible = true })),
-      }
-      state.set({ visible_components = items })
-      local data = ui.tabline(items, {})
-      -- the first tab keeps its right cap as the boundary with its neighbour
-      assert.is_nil(data.segments[1][#data.segments[1]].highlight:find("Edge", 1, true))
-      -- nothing follows the last tab, so its cap blends into the fill
-      local cap = data.segments[2][#data.segments[2]]
-      assert.is_truthy(cap.highlight:find("Edge", 1, true))
-      assert.are.equal(config.highlights.fill.bg, hl_fg(cap.highlight))
-    end)
-
-    it("should blend the edge caps into an offset area", function()
-      config.setup({ options = { separator_style = "slope" } })
-      config.apply()
-      local offset = require("bufferline.offset")
-      local get = offset.get
-      -- a sidebar is a background block: the cap has to be painted with the
-      -- sidebar's colour, which is what `offset.get()` reports
-      offset.get = function()
-        return {
-          left = "%#Directory#  ",
-          left_size = 2,
-          left_bg = "#123456",
-          right = "%#Directory#  ",
-          right_size = 2,
-          right_bg = "#654321",
-          total_size = 4,
-        }
+    -- click handler segments carry no highlight group, so collect the groups
+    -- that are actually painted and check the first/last one of a tab
+    local function hl_groups(segments)
+      local groups = {}
+      for _, seg in ipairs(segments) do
+        if type(seg.highlight) == "string" then groups[#groups + 1] = seg.highlight end
       end
+      return groups
+    end
+
+    it("should not render a left cap on the first tab", function()
+      config.setup({ options = { separator_style = "slope" } })
+      config.apply()
       local items = {
         ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true })),
         ui.element({}, MockBuffer:new({ id = 2, name = "b.lua", _is_visible = true })),
       }
       state.set({ visible_components = items })
-      local ok, data = pcall(ui.tabline, items, {})
-      offset.get = get
-      assert.is_true(ok)
-      assert.are.equal("#123456", hl_fg(data.segments[1][1].highlight))
-      assert.are.equal("#654321", hl_fg(data.segments[2][#data.segments[2]].highlight))
+      local data = ui.tabline(items, {})
+      local groups = hl_groups(data.segments[1])
+      -- nothing precedes the first tab, so the strip starts flush with its body
+      assert.is_nil(groups[1]:find("Separator", 1, true))
+      -- the cap between two tabs is still drawn
+      assert.is_not_nil(groups[#groups]:find("Separator", 1, true))
+    end)
+
+    it("should not render a right cap on the last tab", function()
+      config.setup({ options = { separator_style = "slope" } })
+      config.apply()
+      local items = {
+        ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true })),
+        ui.element({}, MockBuffer:new({ id = 2, name = "b.lua", _is_visible = true })),
+      }
+      state.set({ visible_components = items })
+      local data = ui.tabline(items, {})
+      local groups = hl_groups(data.segments[2])
+      -- nothing follows the last tab, so the strip ends flush with its body
+      assert.is_nil(groups[#groups]:find("Separator", 1, true))
+      -- the first tab keeps its right cap as the boundary with its neighbour
+      local first = hl_groups(data.segments[1])
+      assert.is_not_nil(first[#first]:find("Separator", 1, true))
+    end)
+
+    it("should treat a group marker as the edge of the strip", function()
+      config.setup({ options = { separator_style = "slope" } })
+      config.apply()
+      local tab = ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true }))
+      local marker = {
+        type = "group_start",
+        length = 1,
+        current = function() return false end,
+        component = function() return { { text = " ", highlight = "BufferLineFill" } } end,
+      }
+      local items = { marker, tab }
+      state.set({ visible_components = items })
+      local data = ui.tabline(items, {})
+      -- the tab opens onto the marker, not onto another tab: no cap
+      assert.is_nil(hl_groups(data.segments[2])[1]:find("Separator", 1, true))
     end)
 
     it("should not render a close icon if not hovered", function()

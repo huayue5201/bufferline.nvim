@@ -153,12 +153,8 @@ function M.set_all(conf)
 end
 
 local icon_hl_cache = {}
-local edge_hl_cache = {}
 
-function M.reset_icon_hl_cache()
-  icon_hl_cache = {}
-  edge_hl_cache = {}
-end
+function M.reset_icon_hl_cache() icon_hl_cache = {} end
 
 --- Generate and set a highlight for an element's icon
 --- this value is cached until the colorscheme changes to prevent
@@ -242,24 +238,6 @@ function M.for_element(element)
     if group and group.name and group.highlight then hl.buffer = hl_group(group.name) end
   end
   return hl
-end
-
----A slanted cap is a filled glyph: its foreground is the colour of whatever it
----sits next to. Between two tabs that is the bar background, but at the edges of
----the bar it is the fill or the offset area of a neighbouring sidebar. Painted
----with the separator colour there it would read as a wedge of a third colour.
----@param base_group string state-aware separator group the cap is drawn with
----@param bg string hex colour of the cell the bar edge sits against
----@return string
-function M.edge_separator(base_group, bg)
-  local key = fmt("%s|%s", base_group, bg)
-  local cached = edge_hl_cache[key]
-  if cached then return cached end
-  local name = fmt("%sEdge%s", PREFIX, (base_group:gsub("^" .. PREFIX, "") .. bg):gsub("[^%w]", ""))
-  local base = api.nvim_get_hl(0, { name = base_group, link = false })
-  api.nvim_set_hl(0, name, vim.tbl_extend("force", base, { fg = tonumber(bg:gsub("#", ""), 16), default = false }))
-  edge_hl_cache[key] = name
-  return name
 end
 
 return M

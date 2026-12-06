@@ -207,7 +207,9 @@ local function fit_level(ctx, trim, expand)
   if expand and base >= focus_length then return nil end
 
   local widths = {}
-  for _, id in ipairs(ids) do widths[id] = base end
+  for _, id in ipairs(ids) do
+    widths[id] = base
+  end
   -- Columns that do not divide evenly go to the leftmost tabs.
   local leftover = budget - chrome - base * #ids
   for _, id in ipairs(ids) do
