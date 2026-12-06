@@ -137,6 +137,23 @@ describe("UI Tests", function()
       assert.is_truthy(second:find("BufferLineSeparator", 1, true))
     end)
 
+    it("should not render a right cap on the very last tab", function()
+      config.setup({ options = { separator_style = "slope" } })
+      config.apply()
+      local items = {
+        ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true })),
+        ui.element({}, MockBuffer:new({ id = 2, name = "b.lua", _is_visible = true })),
+      }
+      state.set({ visible_components = items })
+      local data = ui.tabline(items, {})
+      -- the first tab keeps its right cap as the boundary with its neighbour
+      local first = data.segments[1][#data.segments[1]]
+      assert.is_truthy(tostring(first.highlight):find("BufferLineSeparator", 1, true))
+      -- nothing follows the last tab, so its cap would end as a lone triangle
+      local last = data.segments[2][#data.segments[2]]
+      assert.is_nil(tostring(last.highlight):find("BufferLineSeparator", 1, true))
+    end)
+
     it("should not render a close icon if not hovered", function()
       config.setup({ options = { hover = { enabled = true, reveal = { "close" } } } })
       config.apply()

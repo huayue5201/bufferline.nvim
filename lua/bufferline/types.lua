@@ -107,6 +107,7 @@
 
 ---@class bufferline.RenderOpts
 ---@field drop_left? boolean omit the slanted left cap (the first tab has nothing to blend into)
+---@field drop_right? boolean omit the slanted right cap (the last tab has nothing to hand over to)
 
 ---@class bufferline.Component
 ---@field name? string
@@ -114,6 +115,7 @@
 ---@field path? string
 ---@field length integer
 ---@field left_separator_size? integer width of the optional slanted left cap
+---@field right_separator_size? integer width of the optional slanted right cap
 ---@field component fun(BufferlineState, bufferline.RenderOpts?): bufferline.Segment[]
 ---@field hidden boolean
 ---@field focusable boolean
