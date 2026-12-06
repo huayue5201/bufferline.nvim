@@ -107,8 +107,9 @@ local function bufferline()
   else
     local width = ui.resolve_tab_size(options, ui.available_width(tab_indicators), count_tabs(assemble()))
     if width then
-      -- One shared width for every tab, rendered without truncation.
-      ui.set_render_layout({ size = width, trim = 0, expand = false })
+      -- One shared width for every tab. Fixed widths can still overflow the
+      -- window, so mark the layout as non-fitted and let truncate() drop tabs.
+      ui.set_render_layout({ size = width, trim = 0, expand = false, fixed = true })
     else
       ui.set_render_layout(nil)
     end

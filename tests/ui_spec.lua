@@ -46,6 +46,17 @@ describe("UI Tests", function()
       )
     end)
 
+    it("should close a global click region with its suffix", function()
+      local str = ui.to_tabline_str({
+        {
+          text = "AB",
+          highlight = "BufferlineSelected",
+          attr = { global = true, prefix = "%1@v:lua.f@", suffix = "%X" },
+        },
+      })
+      assert.equal("%1@v:lua.f@%#BufferlineSelected#AB%X", str)
+    end)
+
     it("should not render an indicator if the style is underline", function()
       config.setup({ options = { indicator = { style = "underline" } } })
       config.apply()
@@ -104,6 +115,17 @@ describe("UI Tests", function()
       ui.on_hover_over(0, { cursor_pos = 12 })
       assert.is_truthy(state.hovered)
       assert.equal(state.hovered.id, 2)
+    end)
+
+    it("should not attribute the last offset column to the first tab", function()
+      config.setup({ options = { hover = { reveal = { "close" } } } })
+      config.apply()
+      local buf1 = MockBuffer:new({ id = 1, name = "file-1.text", length = 10 })
+      state.set({ visible_components = { buf1 }, left_offset_size = 10 })
+      ui.on_hover_over(0, { cursor_pos = 10 })
+      assert.is_falsy(state.hovered)
+      ui.on_hover_over(0, { cursor_pos = 11 })
+      assert.equal(state.hovered, buf1)
     end)
 
     it("should remove the hovered item on mouse out", function()

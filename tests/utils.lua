@@ -61,4 +61,16 @@ end
 
 M.MockBuffer = MockBuffer
 
+---Width the tabline string actually occupies once statusline items are
+---expanded (click handlers, highlights, custom areas). The `%=` filler is
+---removed so this measures content, not the padded-to-width result.
+---@param tabline string
+---@return integer
+function M.tabline_content_width(tabline)
+  local str = tabline:gsub("%%=", "")
+  -- `use_tabline` clamps to vim.o.columns by default, which would hide an
+  -- overflowing bar instead of reporting it.
+  return vim.api.nvim_eval_statusline(str, { use_tabline = true, maxwidth = 10000 }).width
+end
+
 return M

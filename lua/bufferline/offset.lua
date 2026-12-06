@@ -10,6 +10,18 @@ local api = vim.api
 local fn = vim.fn
 local padding = constants.padding
 
+---Display width of the separator drawn at the edge of an offset, if any.
+---The bufferline must reserve these columns too: they are rendered in
+---addition to the window width, so leaving them out makes the tabline one
+---column too wide per offset and Neovim truncates it from the left, which
+---pushes the offset separator out of alignment with the window separator.
+---@param offset table
+---@return integer
+local function get_separator_width(offset)
+  if not offset.separator then return 0 end
+  return api.nvim_strwidth(type(offset.separator) == "string" and offset.separator or "│")
+end
+
 ---Format the content of a neighbouring offset's text
 ---@param size integer
 ---@param highlight table<string, string>
@@ -20,13 +32,14 @@ local function get_section_text(size, highlight, offset, is_left)
   local text = offset.text
 
   if type(text) == "function" then text = text() end
-  text = text or padding:rep(size - 2)
+  local empty_size = math.max(0, size - 2)
+  text = text or padding:rep(empty_size)
 
   local text_size, left, right = api.nvim_strwidth(text), 0, 0
   local alignment = offset.text_align or "center"
 
   if text_size + 2 >= size then
-    text, left, right = utils.truncate_name(text, size - 2), 1, 1
+    text, left, right = utils.truncate_name(text, math.max(0, size - 2)), 1, 1
   else
     local remainder = size - text_size
     local is_even, side = remainder % 2 == 0, remainder / 2
@@ -146,13 +159,14 @@ function M.get()
 
         local hl = highlights.hl(hl_name)
         local component = get_section_text(width, { text = hl, sep = sep_hl }, offset, is_left)
+        local size = width + get_separator_width(offset)
 
-        total_size = total_size + width
+        total_size = total_size + size
 
         if is_left then
-          left, left_size = component, left_size + width
+          left, left_size = component, left_size + size
         else
-          right, right_size = component, right_size + width
+          right, right_size = component, right_size + size
         end
       end
     end

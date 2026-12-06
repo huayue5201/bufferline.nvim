@@ -120,6 +120,40 @@ describe("Offset tests:", function()
     assert.equal(40, data.total_size)
   end)
 
+  it("should count the offset separator in its size", function()
+    local ft = open_test_panel()
+    bufferline.setup({
+      highlights = {},
+      options = { offsets = { { filetype = ft, text = "Left", separator = true } } },
+    })
+    local data = offsets.get()
+    local str = data.left:gsub("%%#.-#", "")
+
+    assert.equal(21, data.total_size)
+    assert.equal(21, data.left_size)
+    assert.equal(21, fn.strdisplaywidth(str))
+    assert.is_truthy(str:match("│$"))
+  end)
+
+  it("should count a custom separator's display width", function()
+    local ft1 = open_test_panel()
+    local ft2 = open_test_panel("L")
+    bufferline.setup({
+      highlights = {},
+      options = {
+        offsets = {
+          { filetype = ft1, text = "Left", separator = "<<" },
+          { filetype = ft2, text = "Right", separator = true },
+        },
+      },
+    })
+    local data = offsets.get()
+
+    assert.equal(20 + 2 + 20 + 1, data.total_size)
+    assert.equal(22, data.left_size)
+    assert.equal(21, data.right_size)
+  end)
+
   it("should allow setting some extra padding", function()
     local ft1 = open_test_panel()
     bufferline.setup({

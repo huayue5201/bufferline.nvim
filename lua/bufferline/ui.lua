@@ -17,6 +17,10 @@ local state = lazy.require("bufferline.state") ---@module "bufferline.state"
 
 local M = {}
 
+-- Forward declarations: hover handling is defined before these helpers but
+-- needs to measure components the same way the renderer does.
+local get_component_size, render_item
+
 local api = vim.api
 
 local sep_names = constants.sep_names
@@ -77,6 +81,17 @@ local function set_hover_state(item)
   M.refresh()
 end
 
+---@param item bufferline.Component
+---@param prev_item bufferline.Component?
+---@param next_item bufferline.Component?
+---@return integer
+local function hover_item_size(item, prev_item, next_item)
+  -- Components from a real render know how to draw themselves; plain test
+  -- fixtures only carry a pre-computed length.
+  if type(item.component) == "function" then return get_component_size(render_item(item, prev_item, next_item)) end
+  return item.length or 0
+end
+
 ---@class HoverOpts
 ---@field cursor_pos integer
 
@@ -84,10 +99,15 @@ end
 ---@param opts HoverOpts
 function M.on_hover_over(_, opts)
   local mouse_pos, pos = opts.cursor_pos, state.left_offset_size
-  for _, item in pairs(state.visible_components) do
-    -- This value can be incorrect as truncation markers might push things off center
-    local next_pos = pos + item.length
-    if mouse_pos >= pos and mouse_pos <= next_pos then return set_hover_state(item) end
+  local visible = state.visible_components
+  for index, item in ipairs(visible) do
+    -- Measure what is actually rendered: the first and last tab drop their
+    -- outer edge cap, so `item.length` would overstate the strip by a column
+    -- at each edge and shift every hover region after it.
+    local next_pos = pos + hover_item_size(item, visible[index - 1], visible[index + 1])
+    -- screencol is 1-based while `pos` counts completed columns, so the tab
+    -- starts at pos + 1; using >= would attribute the last offset column to it.
+    if mouse_pos > pos and mouse_pos <= next_pos then return set_hover_state(item) end
     pos = next_pos
   end
 end
@@ -142,7 +162,7 @@ end
 
 ---@param segments bufferline.Segment[]
 ---@return integer
-local function get_component_size(segments)
+function get_component_size(segments)
   assert(utils.is_list(segments), "Segments must be a list")
   local sum = 0
   for _, s in pairs(segments) do
@@ -230,10 +250,9 @@ end
 ---@param length number
 ---@return bufferline.Segment?, bufferline.Segment?
 local function add_space(ctx, length)
-  -- Tabs stripped of their name have no room to spare, so they carry no
-  -- padding at all.
-  local level = trim_level()
-  if level >= 4 or (level >= 3 and not ctx.tab:current()) then return end
+  -- Compact tabs have no name to pad around, but their assigned layout width
+  -- still has to be materialised, otherwise the leftover columns become a
+  -- blank strip after the last tab.
   local options = config.options
   local curr_hl = ctx.current_highlights
   local left_size, right_size = 0, 0
@@ -250,13 +269,25 @@ local function add_space(ctx, length)
   end
   local difference = base_size - length
   if difference > 0 then
-    local size = math.floor(difference / 2)
+    -- The layout hands the leftover columns of an uneven split to individual
+    -- tabs. Center the content inside the common base width and let those
+    -- extra columns go to the right, so a tab that is one column wider does
+    -- not shift its icon/name right compared with its neighbours.
+    local left_difference = difference
+    if render_layout and render_layout.padding_base then
+      left_difference = math.max(0, math.min(difference, render_layout.padding_base - length))
+    end
+    local size = math.floor(left_difference / 2)
     -- give the odd remainder to the right so the tab always reaches base_size
     left_size, right_size = size + left_size, difference - size + right_size
   end
   if not options.show_buffer_close_icons or trim_level() >= 1 then
-    right_size = right_size > 0 and right_size - strwidth(icon) or right_size
-    left_size = left_size + strwidth(icon)
+    -- Move the reserved close-icon slot to the left so the name still looks
+    -- centered. Never move more than the right padding that exists, otherwise
+    -- the tab would grow past its base width and break the uniform sizing.
+    local reserved = math.min(strwidth(icon), math.max(0, right_size))
+    right_size = right_size - reserved
+    left_size = left_size + reserved
   end
   return pad({
     left = { size = left_size, hl = curr_hl.buffer },
@@ -666,7 +697,7 @@ local function to_tabline_str(component)
   end
   for _, attr in ipairs(globals) do
     table.insert(str, 1, attr[1])
-    table.insert(str, #str + 1, attr[1])
+    table.insert(str, #str + 1, attr[2])
   end
   return table.concat(utils.tbl_flatten(str))
 end
@@ -677,7 +708,7 @@ end
 ---@param prev_item bufferline.Component?
 ---@param next_item bufferline.Component?
 ---@return bufferline.Segment[]
-local function render_item(item, prev_item, next_item)
+function render_item(item, prev_item, next_item)
   if not item.is_tab then return item.component(next_item) end
   -- A tab that has no tab on one of its sides sits at the edge of the strip: its
   -- cap would stick out into the fill (or a group marker) as a slanted wedge, so
@@ -686,6 +717,21 @@ local function render_item(item, prev_item, next_item)
     drop_left = not (prev_item and prev_item.is_tab),
     drop_right = not (next_item and next_item.is_tab),
   })
+end
+
+---Sum of the widths a list of components actually renders to.
+---`item.length` counts both edge caps for every tab, but the first and last
+---tab of the strip are rendered flat (their outer cap is dropped), so fitting
+---decisions based on `.length` reserve two columns that never appear on
+---screen and drop a tab earlier than needed.
+---@param list bufferline.Component[]
+---@return integer
+local function rendered_size(list)
+  local total = 0
+  for index, item in ipairs(list) do
+    total = total + get_component_size(render_item(item, list[index - 1], list[index + 1]))
+  end
+  return total
 end
 
 --- PREREQUISITE: active buffer always remains in view
@@ -711,7 +757,8 @@ local function truncate(before, current, after, available_width, marker, visible
   local right_trunc_marker = get_marker_size(marker.right_count, marker.right_element_size)
 
   local markers_length = left_trunc_marker + right_trunc_marker
-  local total_length = before.length + current.length + after.length + markers_length
+  local total_length = rendered_size(utils.merge_lists(before.items, current.items, after.items)) + markers_length
+  local current_length = rendered_size(current.items)
 
   if available_width >= total_length then
     local items = {}
@@ -723,7 +770,7 @@ local function truncate(before, current, after, available_width, marker, visible
   -- if we aren't even able to fit the current buffer into the
   -- available space that means the window is really narrow
   -- so don't show anything
-  elseif available_width < current.length then
+  elseif available_width < current_length then
     return {}, marker, visible
   else
     if before.length >= after.length then
@@ -737,7 +784,7 @@ local function truncate(before, current, after, available_width, marker, visible
     -- this assumes we have dropped both before and after
     -- sections since if the space available is this small
     -- we have likely removed these
-    if (current.length + markers_length) > available_width then
+    if (current_length + markers_length) > available_width then
       marker.left_count = 0
       marker.right_count = 0
     end
@@ -822,8 +869,10 @@ function M.tabline(items, tab_indicators)
     segments, marker, visible_components = truncate(before, current, after, available_width, {
       left_count = 0,
       right_count = 0,
-      left_element_size = utils.measure(max_padding, left_trunc_icon, max_padding),
-      right_element_size = utils.measure(max_padding, right_trunc_icon, max_padding),
+      -- Exact rendered size of a truncation marker: `padding .. count .. padding`
+      -- plus `icon .. padding`, i.e. count width + icon width + 3.
+      left_element_size = utils.measure(max_padding, left_trunc_icon, padding),
+      right_element_size = utils.measure(max_padding, right_trunc_icon, padding),
     })
   end
 
@@ -833,13 +882,21 @@ function M.tabline(items, tab_indicators)
 
   -- The tabpage indicators can sit on either side of the buffer strips.
   local indicators_left = vim.tbl_get(options, "tab_indicator", "align") == "left"
+  -- `a and nil or b` would evaluate to `b` even when `a` is true; pick the
+  -- side explicitly so left-aligned indicators are not also emitted on the right.
+  local left_indicators, right_indicators
+  if indicators_left then
+    left_indicators = tab_indicator_segments
+  else
+    right_indicators = tab_indicator_segments
+  end
   local core = join(
     utils.merge_lists(
       { left_marker },
-      indicators_left and tab_indicator_segments or nil,
+      left_indicators,
       segments,
       { right_marker, right_align },
-      indicators_left and nil or tab_indicator_segments,
+      right_indicators,
       { tab_close_button }
     )
   )
@@ -849,7 +906,9 @@ function M.tabline(items, tab_indicators)
   --- the rest of the tabline
   local tabline = utils.join(offsets.left, left_area, core, right_area, offsets.right)
 
-  local left_offset_size = offsets.left_size + statusline_str_width(left_area)
+  local left_offset_size = offsets.left_size
+    + statusline_str_width(left_area)
+    + (indicators_left and tab_indicator_length or 0)
   local left_marker_size = left_marker and get_component_size(left_marker) or 0
   local right_offset_size = offsets.right_size + statusline_str_width(right_area)
   local right_marker_size = right_marker and get_component_size(right_marker) or 0
@@ -864,6 +923,11 @@ function M.tabline(items, tab_indicators)
 end
 
 M.get_component_size = get_component_size
+---Render a component exactly like the tabline will, i.e. with the edge caps
+---dropped for the first/last tab. Size calculations that must match the
+---rendered bar (see bufferline.layout) go through this instead of
+---`component.length`, which always counts both caps.
+M.render_item = render_item
 M.components = components
 ---Resolve the effective tab width for a given width/tab-count. Exposed for tests.
 M.resolve_tab_size = resolve_tab_size
@@ -873,10 +937,12 @@ M.resolve_tab_size = resolve_tab_size
 ---@param layout bufferline.Layout?
 function M.set_render_layout(layout) render_layout = layout end
 
----Whether the current render sizes tabs from a layout (and therefore never
----needs to drop tabs to make the tabline fit).
+---Whether the current render was fitted to the window (and therefore never
+---needs to drop tabs to make the tabline fit). A fixed numeric/function
+---`tab_size` also installs a layout (for padding), but its tabs can still
+---overflow and must go through truncation.
 ---@return boolean
-function M.has_layout() return render_layout ~= nil end
+function M.has_layout() return render_layout ~= nil and not render_layout.fixed end
 
 if utils.is_test() then
   M.to_tabline_str = to_tabline_str

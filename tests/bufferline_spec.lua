@@ -93,8 +93,9 @@ describe("Bufferline tests:", function()
       nvim_bufferline()
       local ui = require("bufferline.ui")
       local total = 0
-      for _, component in ipairs(state.visible_components) do
-        total = total + component.length
+      local visible = state.visible_components
+      for index, component in ipairs(visible) do
+        total = total + ui.get_component_size(ui.render_item(component, visible[index - 1], visible[index + 1]))
       end
       assert.is.equal(ui.available_width({}), total)
       assert.is.equal(#state.components, #state.visible_components)
@@ -117,6 +118,99 @@ describe("Bufferline tests:", function()
       end
       nvim_bufferline()
       assert.is.equal(#state.components, #state.visible_components)
+      vim.o.columns = original_columns
+    end)
+
+    it("should render exactly the available width with numbers, indicators and an offset", function()
+      local original_columns = vim.o.columns
+      vim.o.columns = 120
+      local normal = vim.api.nvim_get_current_win()
+      vim.cmd("vnew")
+      local panel = vim.api.nvim_get_current_win()
+      vim.bo.buflisted = false
+      vim.bo.filetype = "test-sidebar"
+      vim.api.nvim_win_set_width(panel, 24)
+      vim.api.nvim_set_current_win(normal)
+      bufferline.setup({
+        options = {
+          tab_size = "auto",
+          enforce_regular_tabs = true,
+          numbers = "both",
+          show_buffer_icons = false,
+          show_buffer_close_icons = true,
+          show_tab_indicators = true,
+          tab_indicator = { align = "left" },
+          offsets = { { filetype = "test-sidebar", text = "Explorer", separator = true } },
+        },
+      })
+      for i = 1, 7 do
+        vim.cmd("edit width-check-" .. i .. ".txt")
+      end
+      local tabline = nvim_bufferline()
+      -- the rendered tabline must use every column and not one more, otherwise
+      -- Neovim truncates it from the left and the whole strip shifts by one
+      assert.is.equal(vim.o.columns, utils.tabline_content_width(tabline))
+      vim.o.columns = original_columns
+    end)
+
+    it("should still fill the bar when tabs collapse to icons", function()
+      local original_columns = vim.o.columns
+      vim.o.columns = 80
+      bufferline.setup({
+        options = {
+          tab_size = "auto",
+          numbers = "both",
+          show_buffer_icons = false,
+          show_buffer_close_icons = true,
+        },
+      })
+      for i = 1, 25 do
+        vim.cmd("edit compact-width-" .. i .. ".txt")
+      end
+      local tabline = nvim_bufferline()
+      assert.is.equal(vim.o.columns, utils.tabline_content_width(tabline))
+      vim.o.columns = original_columns
+    end)
+
+    it("should render left-aligned tab indicators only once", function()
+      local original_columns = vim.o.columns
+      vim.o.columns = 120
+      bufferline.setup({
+        options = {
+          tab_size = "auto",
+          numbers = "both",
+          show_buffer_icons = false,
+          show_buffer_close_icons = true,
+          show_tab_indicators = true,
+          tab_indicator = { align = "left" },
+        },
+      })
+      for i = 1, 4 do
+        vim.cmd("edit indicator-width-" .. i .. ".txt")
+      end
+      vim.cmd("tabnew")
+      vim.cmd("tabnew")
+      local tabline = nvim_bufferline()
+      assert.is.equal(vim.o.columns, utils.tabline_content_width(tabline))
+      vim.o.columns = original_columns
+    end)
+
+    it("should never overflow a fixed tab size", function()
+      local original_columns = vim.o.columns
+      vim.o.columns = 60
+      bufferline.setup({
+        options = {
+          tab_size = 20,
+          numbers = "both",
+          show_buffer_icons = false,
+          show_buffer_close_icons = true,
+        },
+      })
+      for i = 1, 10 do
+        vim.cmd("edit classic-width-" .. i .. ".txt")
+      end
+      local tabline = nvim_bufferline()
+      assert.is_true(utils.tabline_content_width(tabline) <= vim.o.columns)
       vim.o.columns = original_columns
     end)
 
@@ -146,24 +240,26 @@ describe("Bufferline tests:", function()
       end
       nvim_bufferline()
       assert.is.equal(#state.components, #state.visible_components)
+      local ui = require("bufferline.ui")
+      local visible = state.visible_components
       local total = 0
-      local current, others, min, max = nil, 0, math.huge, 0
-      for _, component in ipairs(state.visible_components) do
-        total = total + component.length
+      local current, current_length, others, min, max = nil, nil, 0, math.huge, 0
+      for index, component in ipairs(visible) do
+        local length = ui.get_component_size(ui.render_item(component, visible[index - 1], visible[index + 1]))
+        total = total + length
         if component:current() then
-          current = component
+          current, current_length = component, length
         else
           others = others + 1
-          min = math.min(min, component.length)
-          max = math.max(max, component.length)
+          min = math.min(min, length)
+          max = math.max(max, length)
         end
       end
-      local ui = require("bufferline.ui")
       assert.is.equal(ui.available_width({}), total)
       -- the focused tab keeps its whole name and is wider than the rest
       assert.is_truthy(current)
-      assert.is_true(current.length > max)
-      assert.is_true(current.length >= #"offset-fill-9.txt")
+      assert.is_true(current_length > max)
+      assert.is_true(current_length >= #"offset-fill-9.txt")
       -- the remaining tabs stay evenly sized instead of collapsing to
       -- icon-only tabs bunched on the left
       assert.is_true(others > 1)

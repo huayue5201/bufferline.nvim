@@ -26,6 +26,9 @@
 ---      column instead of guessing.
 local M = {}
 
+local lazy = require("bufferline.lazy")
+local ui = lazy.require("bufferline.ui") ---@module "bufferline.ui"
+
 ---Width used to measure a tab's chrome: wide enough that most names fit inside
 ---the padded block, narrow enough that long names are truncated.
 local PROBE = 24
@@ -51,12 +54,19 @@ local function render(ctx, layout)
 end
 
 ---Sum of the rendered widths of a component list.
+---
+---A tab's `length` counts both edge caps, but `bufferline.ui` drops the outer
+---cap on the first/last tab at render time. Measuring through `render_item`
+---keeps the fit exact, so the fill step does not leave a column or two of
+---blank space before the right edge.
 ---@param list bufferline.Component[]
 ---@return integer
 local function total_length(list)
   local total = 0
-  for _, component in ipairs(list) do
-    if not component.hidden then total = total + component.length end
+  for index, component in ipairs(list) do
+    if not component.hidden then
+      total = total + ui.get_component_size(ui.render_item(component, list[index - 1], list[index + 1]))
+    end
   end
   return total
 end
@@ -73,16 +83,18 @@ end
 local function inspect(ctx, layout)
   local probe_width = layout.size or PROBE
   local tabs, fixed, focus = {}, 0, nil
-  for _, component in ipairs(render(ctx, layout)) do
+  local list = render(ctx, layout)
+  for index, component in ipairs(list) do
     if not component.hidden then
+      local length = ui.get_component_size(ui.render_item(component, list[index - 1], list[index + 1]))
       if component.is_tab then
         tabs[#tabs + 1] = {
           id = component.id,
-          chrome = math.max(0, component.length - probe_width),
+          chrome = math.max(0, length - probe_width),
         }
         if component:current() then focus = #tabs end
       else
-        fixed = fixed + component.length
+        fixed = fixed + length
       end
     end
   end
@@ -94,8 +106,11 @@ end
 ---@param layout bufferline.Layout
 ---@return integer?
 local function focused_length(ctx, layout)
-  for _, component in ipairs(render(ctx, layout)) do
-    if not component.hidden and component.is_tab and component:current() then return component.length end
+  local list = render(ctx, layout)
+  for index, component in ipairs(list) do
+    if not component.hidden and component.is_tab and component:current() then
+      return ui.get_component_size(ui.render_item(component, list[index - 1], list[index + 1]))
+    end
   end
   return nil
 end
@@ -218,7 +233,7 @@ local function fit_level(ctx, trim, expand)
     leftover = leftover - 1
   end
 
-  local layout = { widths = widths, trim = trim, expand = expand }
+  local layout = { widths = widths, trim = trim, expand = expand, padding_base = base }
   return fill(ctx, layout, tabs, focus)
 end
 
