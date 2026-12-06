@@ -685,18 +685,22 @@ end
 ---Render one component, recolouring the caps of the tabs at either end so they
 ---blend into the background outside the bar (see `highlights.edge_separator`).
 ---@param item bufferline.Component
+---@param prev_item bufferline.Component?
 ---@param next_item bufferline.Component?
 ---@param edge EdgeCaps?
----@param index integer
----@param count integer
 ---@return bufferline.Segment[]
-local function render_item(item, next_item, edge, index, count)
+local function render_item(item, prev_item, next_item, edge)
   if not item.is_tab or not edge then return item.component(next_item) end
+  -- A tab whose neighbour is not another tab sits at the edge of the tab strip:
+  -- a group marker or a truncated end follows, so its cap has to fade into what
+  -- is drawn there instead of standing out as a wedge.
+  local opens_left = not (prev_item and prev_item.is_tab)
+  local opens_right = not (next_item and next_item.is_tab)
   local opts ---@type bufferline.RenderOpts?
-  if index == 1 and edge.left_bg then
+  if opens_left and edge.left_bg then
     opts = { left_sep_hl = highlights.edge_separator(item.separator_hl, edge.left_bg) }
   end
-  if index == count and edge.right_bg then
+  if opens_right and edge.right_bg then
     opts = opts or {}
     opts.right_sep_hl = highlights.edge_separator(item.separator_hl, edge.right_bg)
   end
@@ -733,7 +737,7 @@ local function truncate(before, current, after, available_width, marker, visible
     local items = {}
     visible = utils.merge_lists(before.items, current.items, after.items)
     for index, item in ipairs(visible) do
-      table.insert(items, render_item(item, visible[index + 1], edge, index, #visible))
+      table.insert(items, render_item(item, visible[index - 1], visible[index + 1], edge))
     end
     return items, marker, visible
   -- if we aren't even able to fit the current buffer into the
@@ -846,7 +850,7 @@ function M.tabline(items, tab_indicators)
     visible_components = utils.merge_lists(before.items, current.items, after.items)
     segments = {}
     for index, item in ipairs(visible_components) do
-      table.insert(segments, render_item(item, visible_components[index + 1], edge, index, #visible_components))
+      table.insert(segments, render_item(item, visible_components[index - 1], visible_components[index + 1], edge))
     end
     marker = { left_count = 0, right_count = 0 }
   else
