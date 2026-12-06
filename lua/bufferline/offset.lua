@@ -2,6 +2,7 @@ local lazy = require("bufferline.lazy")
 local config = require("bufferline.config") ---@module "bufferline.config"
 local utils = lazy.require("bufferline.utils") ---@module "bufferline.utils"
 local highlights = lazy.require("bufferline.highlights") ---@module "bufferline.highlights"
+local colors = lazy.require("bufferline.colors") ---@module "bufferline.colors"
 local constants = lazy.require("bufferline.constants") ---@module "bufferline.constants"
 
 local M = {}
@@ -122,6 +123,8 @@ end
 ---@field right string
 ---@field left_size integer
 ---@field right_size integer
+---@field left_bg string? background of the last cell on the left, i.e. the colour the bar's left edge sits against
+---@field right_bg string? background of the first cell on the right
 
 ---Calculate the size of padding required to offset the bufferline
 ---@return OffsetData
@@ -131,8 +134,13 @@ function M.get()
   local right = ""
   local left_size = 0
   local right_size = 0
+  local left_bg, right_bg = nil, nil
   local total_size = 0
   local sep_hl = highlights.hl(hls.offset_separator.hl_group)
+  -- The cell of an offset that touches the bar is the separator when it is
+  -- enabled, and the offset's own text cell otherwise. Its background is what a
+  -- slanted cap of the first/last tab has to blend into.
+  local sep_bg = colors.get_color({ name = hls.offset_separator.hl_group, attribute = "bg" })
 
   if offsets and #offsets > 0 then
     local columns = get_columns()
@@ -146,13 +154,18 @@ function M.get()
 
         local hl = highlights.hl(hl_name)
         local component = get_section_text(width, { text = hl, sep = sep_hl }, offset, is_left)
+        local text_bg = colors.get_color({ name = hl_name, attribute = "bg" })
+        local adjacent_bg = offset.separator and sep_bg or text_bg
+        if adjacent_bg == "NONE" then adjacent_bg = nil end
 
         total_size = total_size + width
 
         if is_left then
           left, left_size = component, left_size + width
+          left_bg = adjacent_bg
         else
           right, right_size = component, right_size + width
+          right_bg = adjacent_bg
         end
       end
     end
@@ -162,6 +175,8 @@ function M.get()
     right = right,
     left_size = left_size,
     right_size = right_size,
+    left_bg = left_bg,
+    right_bg = right_bg,
     total_size = total_size,
   }
 end

@@ -3,6 +3,18 @@ local utils = require("tests.utils")
 local constants = require("bufferline.constants")
 local MockBuffer = utils.MockBuffer
 
+---@param name string
+---@param attr "fg" | "bg"
+---@return string?
+local function hl_color(name, attr)
+  local hl = vim.api.nvim_get_hl(0, { name = name, link = false })
+  return hl[attr or "fg"] and ("#%06x"):format(hl[attr or "fg"]) or nil
+end
+
+---@param name string
+---@return string?
+local function hl_fg(name) return hl_color(name, "fg") end
+
 describe("UI Tests", function()
   local ui ---@module 'bufferline.ui'
   local config ---@module 'bufferline.config'
@@ -120,7 +132,7 @@ describe("UI Tests", function()
       assert.is_falsy(state.hovered)
     end)
 
-    it("should not render a left cap on the very first tab", function()
+    it("should blend the left cap of the first tab into the bar background", function()
       config.setup({ options = { separator_style = "slope" } })
       config.apply()
       local items = {
@@ -129,15 +141,17 @@ describe("UI Tests", function()
       }
       state.set({ visible_components = items })
       local data = ui.tabline(items, {})
-      -- nothing precedes the first tab, so the cap would show as a stray wedge
-      local first = ui.to_tabline_str(data.segments[1]):match("%%#([^#]*)#")
-      assert.is_nil(first:find("BufferLineSeparator", 1, true))
-      -- every later tab still draws it as the boundary with its left neighbour
-      local second = ui.to_tabline_str(data.segments[2]):match("%%#([^#]*)#")
-      assert.is_truthy(second:find("BufferLineSeparator", 1, true))
+      -- nothing precedes the first tab: its cap is painted with the fill colour
+      -- instead of the separator colour, so it reads as the tab's own edge
+      local cap = data.segments[1][1]
+      assert.is_truthy(cap.highlight:find("Edge", 1, true))
+      assert.are.equal(config.highlights.fill.bg, hl_fg(cap.highlight))
+      -- every later tab keeps the regular separator as the boundary
+      local second = data.segments[2][1]
+      assert.is_nil(second.highlight:find("Edge", 1, true))
     end)
 
-    it("should not render a right cap on the very last tab", function()
+    it("should blend the right cap of the last tab into the bar background", function()
       config.setup({ options = { separator_style = "slope" } })
       config.apply()
       local items = {
@@ -147,22 +161,30 @@ describe("UI Tests", function()
       state.set({ visible_components = items })
       local data = ui.tabline(items, {})
       -- the first tab keeps its right cap as the boundary with its neighbour
-      local first = data.segments[1][#data.segments[1]]
-      assert.is_truthy(tostring(first.highlight):find("BufferLineSeparator", 1, true))
-      -- nothing follows the last tab, so its cap would end as a lone triangle
-      local last = data.segments[2][#data.segments[2]]
-      assert.is_nil(tostring(last.highlight):find("BufferLineSeparator", 1, true))
+      assert.is_nil(data.segments[1][#data.segments[1]].highlight:find("Edge", 1, true))
+      -- nothing follows the last tab, so its cap blends into the fill
+      local cap = data.segments[2][#data.segments[2]]
+      assert.is_truthy(cap.highlight:find("Edge", 1, true))
+      assert.are.equal(config.highlights.fill.bg, hl_fg(cap.highlight))
     end)
 
-    it("should not render caps next to an offset area", function()
+    it("should blend the edge caps into an offset area", function()
       config.setup({ options = { separator_style = "slope" } })
       config.apply()
       local offset = require("bufferline.offset")
       local get = offset.get
-      -- a sidebar is a background block, not a tab, so it is not a neighbour a
-      -- cap can be shaped against
+      -- a sidebar is a background block: the cap has to be painted with the
+      -- sidebar's colour, which is what `offset.get()` reports
       offset.get = function()
-        return { left = "%#Directory#  ", left_size = 2, right = "%#Directory#  ", right_size = 2, total_size = 4 }
+        return {
+          left = "%#Directory#  ",
+          left_size = 2,
+          left_bg = "#123456",
+          right = "%#Directory#  ",
+          right_size = 2,
+          right_bg = "#654321",
+          total_size = 4,
+        }
       end
       local items = {
         ui.element({}, MockBuffer:new({ id = 1, name = "a.lua", _is_current = true })),
@@ -172,10 +194,8 @@ describe("UI Tests", function()
       local ok, data = pcall(ui.tabline, items, {})
       offset.get = get
       assert.is_true(ok)
-      local first_hl = ui.to_tabline_str(data.segments[1]):match("%%#([^#]*)#")
-      assert.is_nil(first_hl:find("BufferLineSeparator", 1, true))
-      local last_hl = tostring(data.segments[2][#data.segments[2]].highlight)
-      assert.is_nil(last_hl:find("BufferLineSeparator", 1, true))
+      assert.are.equal("#123456", hl_fg(data.segments[1][1].highlight))
+      assert.are.equal("#654321", hl_fg(data.segments[2][#data.segments[2]].highlight))
     end)
 
     it("should not render a close icon if not hovered", function()

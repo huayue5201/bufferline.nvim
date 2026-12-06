@@ -40,6 +40,33 @@ describe("Highlights -", function()
     assert.equals(0xff0000, applied.fg)
   end)
 
+  it("should refresh its own groups on a color scheme change", function()
+    config.setup({ options = { themable = true } })
+    local preferences = config.apply()
+    -- start from an undefined group, as on a fresh start
+    vim.api.nvim_set_hl(0, "BufferLineBackground", {})
+    preferences.highlights.background.fg = "#111111"
+    highlights.set_all(preferences)
+    assert.equals(0x111111, vim.api.nvim_get_hl(0, { name = "BufferLineBackground" }).fg)
+
+    -- the next scheme derives different colours; nobody redefined the group in
+    -- between, so the stale ones must not survive (see #1030)
+    preferences.highlights.background.fg = "#222222"
+    highlights.set_all(preferences)
+    assert.equals(0x222222, vim.api.nvim_get_hl(0, { name = "BufferLineBackground" }).fg)
+  end)
+
+  it("should leave groups a color scheme defines alone", function()
+    config.setup({ options = { themable = true } })
+    local preferences = config.apply()
+    highlights.set_all(preferences)
+    -- the scheme defines the group after us
+    vim.api.nvim_set_hl(0, "BufferLineBackground", { fg = 0x00ff00 })
+    preferences.highlights.background.fg = "#222222"
+    highlights.set_all(preferences)
+    assert.equals(0x00ff00, vim.api.nvim_get_hl(0, { name = "BufferLineBackground" }).fg)
+  end)
+
   it("should evaluate function-valued colours on set", function()
     config.setup({ options = { themable = false } })
     config.apply()

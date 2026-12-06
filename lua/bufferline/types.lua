@@ -106,16 +106,16 @@
 --- @alias bufferline.Duplicate "path" | "element" | nil
 
 ---@class bufferline.RenderOpts
----@field drop_left? boolean omit the slanted left cap (the first tab has nothing to blend into)
----@field drop_right? boolean omit the slanted right cap (the last tab has nothing to hand over to)
+---@field left_sep_hl? string highlight to draw the left cap with (edge of the bar)
+---@field right_sep_hl? string highlight to draw the right cap with (edge of the bar)
 
 ---@class bufferline.Component
 ---@field name? string
 ---@field id integer
 ---@field path? string
 ---@field length integer
----@field left_separator_size? integer width of the optional slanted left cap
----@field right_separator_size? integer width of the optional slanted right cap
+---@field separator_hl? string highlight group the element's separators are drawn with
+---@field is_tab? boolean true for tabs, false for group markers
 ---@field component fun(BufferlineState, bufferline.RenderOpts?): bufferline.Segment[]
 ---@field hidden boolean
 ---@field focusable boolean

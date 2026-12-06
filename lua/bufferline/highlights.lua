@@ -59,6 +59,54 @@ local function filter_invalid_keys(hl)
   end, hl)
 end
 
+---Signature of the values we last left in a group. The next `set_all` compares
+---it with the live definition to tell "nobody touched it since" (we own it, so it
+---has to be refreshed with the new scheme's colours) from "a colorscheme defined
+---it" (the theme owns it, so it must be left alone).
+local last_seen = {}
+
+local signature_keys = {
+  "link",
+  "fg",
+  "bg",
+  "sp",
+  "bold",
+  "italic",
+  "underline",
+  "undercurl",
+  "underdot",
+  "strikethrough",
+  "reverse",
+  "blend",
+  "ctermfg",
+  "ctermbg",
+  "cterm",
+}
+
+---@param hl table
+---@return string
+local function signature(hl)
+  local parts = {}
+  for _, key in ipairs(signature_keys) do
+    parts[#parts + 1] = tostring(hl[key])
+  end
+  return table.concat(parts, "|")
+end
+
+---@param name string
+---@return string
+local function current_signature(name) return signature(api.nvim_get_hl(0, { name = name, link = false })) end
+
+---True when the group still holds exactly what we left there: no colorscheme has
+---claimed it since, so re-applying must not be skipped (`default = themable`
+---would, see #1030).
+---@param name string
+---@return boolean
+local function refreshable(name)
+  local previous = last_seen[name]
+  return previous ~= nil and previous == current_signature(name)
+end
+
 ---Apply a single highlight
 ---@param name string
 ---@param opts {[string]: string | boolean}
@@ -87,8 +135,16 @@ function M.set_all(conf)
     if not opts or not opts.hl_group then
       msgs[#msgs + 1] = fmt("* %s - %s", name, vim.inspect(opts))
     else
-      if is_user_highlight(name) then opts.default = false end
+      if is_user_highlight(name) then
+        opts.default = false
+      elseif refreshable(opts.hl_group) then
+        -- The group still holds the colours derived from the previous scheme: no
+        -- theme claimed it, so re-apply instead of keeping the old ones behind
+        -- (`default = themable` would skip it, see #1030).
+        opts.default = false
+      end
       M.set(opts.hl_group, opts)
+      last_seen[opts.hl_group] = current_signature(opts.hl_group)
     end
   end
   if next(msgs) then
@@ -97,8 +153,12 @@ function M.set_all(conf)
 end
 
 local icon_hl_cache = {}
+local edge_hl_cache = {}
 
-function M.reset_icon_hl_cache() icon_hl_cache = {} end
+function M.reset_icon_hl_cache()
+  icon_hl_cache = {}
+  edge_hl_cache = {}
+end
 
 --- Generate and set a highlight for an element's icon
 --- this value is cached until the colorscheme changes to prevent
@@ -182,6 +242,24 @@ function M.for_element(element)
     if group and group.name and group.highlight then hl.buffer = hl_group(group.name) end
   end
   return hl
+end
+
+---A slanted cap is a filled glyph: its foreground is the colour of whatever it
+---sits next to. Between two tabs that is the bar background, but at the edges of
+---the bar it is the fill or the offset area of a neighbouring sidebar. Painted
+---with the separator colour there it would read as a wedge of a third colour.
+---@param base_group string state-aware separator group the cap is drawn with
+---@param bg string hex colour of the cell the bar edge sits against
+---@return string
+function M.edge_separator(base_group, bg)
+  local key = fmt("%s|%s", base_group, bg)
+  local cached = edge_hl_cache[key]
+  if cached then return cached end
+  local name = fmt("%sEdge%s", PREFIX, (base_group:gsub("^" .. PREFIX, "") .. bg):gsub("[^%w]", ""))
+  local base = api.nvim_get_hl(0, { name = base_group, link = false })
+  api.nvim_set_hl(0, name, vim.tbl_extend("force", base, { fg = tonumber(bg:gsub("#", ""), 16), default = false }))
+  edge_hl_cache[key] = name
+  return name
 end
 
 return M
