@@ -831,12 +831,15 @@ function M.tabline(items, tab_indicators)
   local left_marker = get_trunc_marker(left_trunc_icon, marker_hl, marker_hl, marker.left_count)
   local right_marker = get_trunc_marker(right_trunc_icon, marker_hl, marker_hl, marker.right_count)
 
+  -- The tabpage indicators can sit on either side of the buffer strips.
+  local indicators_left = vim.tbl_get(options, "tab_indicator", "align") == "left"
   local core = join(
     utils.merge_lists(
       { left_marker },
+      indicators_left and tab_indicator_segments or nil,
       segments,
       { right_marker, right_align },
-      tab_indicator_segments,
+      indicators_left and nil or tab_indicator_segments,
       { tab_close_button }
     )
   )

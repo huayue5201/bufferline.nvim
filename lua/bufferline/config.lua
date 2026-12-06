@@ -280,6 +280,38 @@ local function derive_colors(preset)
 
   local underline_sp = has_underline_indicator and tabline_sel_bg or nil
 
+  -- The tabpage indicators borrow the strip's visual language instead of
+  -- wrapping each number in its own slanted box: `minimal` only changes the
+  -- foreground (plus the usual underline), `block` paints the current tab and
+  -- `pill` inverts it into a solid chip.
+  local tab_indicator_style = vim.tbl_get(config, "user", "options", "tab_indicator", "style") or "minimal"
+  local tab_indicator_hl = {
+    fg = comment_fg,
+    bg = separator_background_color,
+  }
+  local tab_indicator_selected_hl = {
+    fg = normal_fg,
+    bg = separator_background_color,
+    sp = underline_sp,
+    bold = bold,
+    underline = has_underline_indicator,
+  }
+  if tab_indicator_style == "block" then
+    tab_indicator_selected_hl = {
+      fg = tabline_sel_bg,
+      bg = normal_bg,
+      sp = underline_sp,
+      bold = is_minimal and bold,
+      underline = has_underline_indicator,
+    }
+  elseif tab_indicator_style == "pill" then
+    tab_indicator_selected_hl = {
+      fg = separator_background_color,
+      bg = tabline_sel_bg,
+      bold = bold,
+    }
+  end
+
   -- Non-slanted separators (thin/thick) are hairlines drawn on the fill
   -- background, so their cell must keep that background; using the tab-state
   -- background leaves a one-cell band of the tab colour sticking out past the
@@ -315,20 +347,11 @@ local function derive_colors(preset)
       bg = comment_fg,
       fg = separator_background_color,
     },
-    tab = {
-      fg = comment_fg,
-      bg = background_color,
-    },
-    tab_selected = {
-      fg = tabline_sel_bg,
-      bg = normal_bg,
-      sp = underline_sp,
-      bold = is_minimal and bold,
-      underline = has_underline_indicator,
-    },
+    tab = tab_indicator_hl,
+    tab_selected = tab_indicator_selected_hl,
     tab_close = {
       fg = comment_fg,
-      bg = background_color,
+      bg = separator_background_color,
     },
     close_button = {
       fg = comment_fg,
@@ -674,6 +697,12 @@ local function get_defaults()
     get_element_icon = nil,
     show_close_icon = true,
     show_tab_indicators = true,
+    tab_indicator = {
+      style = "minimal",
+      separator = "",
+      show_total = false,
+      align = "right",
+    },
     show_duplicate_prefix = true,
     duplicates_across_groups = true,
     enforce_regular_tabs = false,

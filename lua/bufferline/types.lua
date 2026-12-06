@@ -14,6 +14,12 @@
 ---@field style? "underline" | "icon" | "none"
 ---@field icon? string?
 
+---@class bufferline.TabIndicator
+---@field style? "minimal" | "block" | "pill"
+---@field separator? string
+---@field show_total? boolean
+---@field align? "left" | "right"
+
 ---@alias bufferline.Mode 'tabs' | 'buffers'
 
 ---@alias bufferline.DiagnosticIndicator fun(count: number, level: string, errors: table<string, any>, ctx: table<string, any>): string
@@ -53,6 +59,7 @@
 ---@field public get_element_icon? fun(opts: bufferline.IconFetcherOpts): string?, string?
 ---@field public show_close_icon? boolean
 ---@field public show_tab_indicators? boolean
+---@field public tab_indicator? bufferline.TabIndicator
 ---@field public show_duplicate_prefix? boolean
 ---@field public duplicates_across_groups? boolean
 ---@field public enforce_regular_tabs? boolean

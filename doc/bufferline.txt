@@ -155,6 +155,18 @@ The available configuration are:
             show_buffer_close_icons = true | false,
             show_close_icon = true | false,
             show_tab_indicators = true | false,
+            -- how the tabpage indicators are drawn. They never draw separator
+            -- caps: the caps only make sense between two buffer tabs.
+            --   minimal => plain numbers, the focused one gets the foreground
+            --              colour plus the usual underline indicator
+            --   block   => the focused tab gets a solid block of colour
+            --   pill    => the focused tab becomes an inverted chip
+            tab_indicator = {
+              style = "minimal" | "block" | "pill",
+              separator = "", -- drawn between indicators, e.g. "·"
+              show_total = false, -- append the current/total count, e.g. " 2/3 "
+              align = "right" | "left", -- which side of the strip they sit on
+            },
             show_duplicate_prefix = true | false, -- whether to show duplicate buffer prefix
             duplicates_across_groups = true, -- whether to consider duplicate paths in different groups as duplicates
             persist_buffer_sort = true, -- whether or not custom sorted buffers should persist

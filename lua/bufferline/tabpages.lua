@@ -5,7 +5,6 @@ local config = lazy.require("bufferline.config") ---@module "bufferline.config"
 local constants = lazy.require("bufferline.constants") ---@module "bufferline.constants"
 local duplicates = lazy.require("bufferline.duplicates") ---@module "bufferline.duplicates"
 local diagnostics = lazy.require("bufferline.diagnostics") ---@module "bufferline.diagnostics"
-local utils = lazy.require("bufferline.utils") ---@module "bufferline.utils"
 local models = lazy.require("bufferline.models") ---@module "bufferline.models"
 
 local api = vim.api
@@ -18,23 +17,16 @@ local function tab_click_component(num) return "%" .. num .. "T" end
 
 ---@param tabpage { tabnr: number, variables: { name: string }, windows: number[] }
 ---@param is_active boolean
----@param style string | { [1]: string, [2]: string }
 ---@param highlights bufferline.Highlights
-local function render(tabpage, is_active, style, highlights)
-  local h = highlights
-  local hl = is_active and h.tab_selected.hl_group or h.tab.hl_group
-  local separator_hl = is_active and h.tab_separator_selected.hl_group or h.tab_separator.hl_group
-  local chars = type(style) == "table" and style or constants.sep_chars[style] or constants.sep_chars.thin
+local function render(tabpage, is_active, highlights)
+  local hl = is_active and highlights.tab_selected.hl_group or highlights.tab.hl_group
   local name = padding .. (tabpage.variables.name or tabpage.tabnr) .. padding
-  local char_order = ({ thick = { 1, 2 }, thin = { 1, 2 } })[style] or { 2, 1 }
   return {
-    { highlight = separator_hl, text = chars[char_order[1]] },
     {
       highlight = hl,
       text = name,
       attr = { prefix = tab_click_component(tabpage.tabnr) },
     },
-    { highlight = separator_hl, text = chars[char_order[2]] },
   }
 end
 
@@ -48,16 +40,37 @@ function M.get()
   local tabs = vim.fn.gettabinfo()
   local current_tab = vim.fn.tabpagenr()
   local highlights = config.highlights
-  local style = config.options.separator_style
-  return utils.map(function(tab)
-    local is_active_tab = current_tab == tab.tabnr
-    local components = render(tab, is_active_tab, style, highlights)
-    return {
-      component = components,
+  local indicator = config.options.tab_indicator or {}
+  local separator = indicator.separator or ""
+  local items = {}
+  for _, tab in ipairs(tabs) do
+    if #items > 0 and separator ~= "" then
+      items[#items + 1] = {
+        component = { { highlight = highlights.tab_separator.hl_group, text = separator } },
+      }
+    end
+    items[#items + 1] = {
+      component = render(tab, current_tab == tab.tabnr, highlights),
       id = tab.tabnr,
       windows = tab.windows,
     }
-  end, tabs)
+  end
+  if indicator.show_total and #tabs > 1 then
+    if separator ~= "" then
+      items[#items + 1] = {
+        component = { { highlight = highlights.tab_separator.hl_group, text = separator } },
+      }
+    end
+    items[#items + 1] = {
+      component = {
+        {
+          highlight = highlights.tab_separator.hl_group,
+          text = padding .. current_tab .. "/" .. #tabs .. padding,
+        },
+      },
+    }
+  end
+  return items
 end
 
 ---@param tab_num integer
